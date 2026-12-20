@@ -3,6 +3,7 @@
 /work/
 /kernel/
 /tmp/
+/.log/
 *.img
 *.zip
 *.tar.*
