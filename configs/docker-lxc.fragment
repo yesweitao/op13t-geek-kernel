@@ -1,0 +1,48 @@
+# Native Docker / LXC container support (KMI-safe set for android15-6.6)
+# Paired with Droidspaces-OSS KABI fixes:
+#   - 001.GKI-below-6.12-fix_sysvipc_kabi_6_7_8.patch (keeps task_struct ABI stable)
+#   - fix_anon_dev_order_6.6.patch (keeps stock anon dev numbering for Play Integrity)
+#   - 0001-Guard-USER_NS-for-non-root-users.patch (hardens unprivileged userns)
+#
+# NOTE: CONFIG_CGROUP_PIDS / CONFIG_CGROUP_DEVICE are intentionally kept in
+# docker-cgroup-experimental.fragment because adding cgroup subsystems can
+# shift KMI ABI on some vendor builds.
+
+CONFIG_NAMESPACES=y
+CONFIG_PID_NS=y
+CONFIG_USER_NS=y
+CONFIG_NET_NS=y
+CONFIG_UTS_NS=y
+CONFIG_IPC_NS=y
+
+# SysV IPC & POSIX mqueue (requires Droidspaces kABI patch above)
+CONFIG_SYSVIPC=y
+CONFIG_POSIX_MQUEUE=y
+
+# Container CPU bandwidth limits (zero ABI drift on android15-6.6)
+CONFIG_CFS_BANDWIDTH=y
+
+# Device nodes, binfmt & layered storage
+CONFIG_DEVTMPFS=y
+CONFIG_BINFMT_MISC=y
+CONFIG_BINFMT_SCRIPT=y
+CONFIG_BINFMT_ELF=y
+CONFIG_OVERLAY_FS=y
+CONFIG_TMPFS_POSIX_ACL=y
+CONFIG_TMPFS_XATTR=y
+
+# Container networking & firewall primitives
+CONFIG_BRIDGE=y
+CONFIG_VETH=y
+CONFIG_MACVLAN=y
+CONFIG_NETFILTER_XT_MATCH_ADDRTYPE=y
+CONFIG_IP_NF_TARGET_REJECT=y
+CONFIG_IP6_NF_TARGET_REJECT=y
+CONFIG_IP6_NF_NAT=y
+CONFIG_IP6_NF_TARGET_MASQUERADE=y
+CONFIG_NETFILTER_XT_TARGET_LOG=y
+CONFIG_NETFILTER_XT_MATCH_RECENT=y
+CONFIG_IP_SET=y
+CONFIG_IP_SET_HASH_IP=y
+CONFIG_IP_SET_HASH_NET=y
+CONFIG_NETFILTER_XT_SET=y

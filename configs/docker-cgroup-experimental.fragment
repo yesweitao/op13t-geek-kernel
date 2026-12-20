@@ -1,0 +1,5 @@
+# EXPERIMENTAL: extra cgroup subsystems for strict Docker/LXC limit enforcement.
+# Disabled by default because adding cgroup_subsys entries can change KMI ABI.
+# Only enable if you verify vendor_dlkm modules load cleanly after boot.
+CONFIG_CGROUP_PIDS=y
+CONFIG_CGROUP_DEVICE=y

@@ -1,0 +1,269 @@
+name: Build OP13T Geek Kernel (android15-6.6)
+
+on:
+  workflow_dispatch:
+    inputs:
+      os_patch_level:
+        description: "GKI android15-6.6 分支 (2026-10=6.6.143 接近原机 6.6.147; lts=6.6.165)"
+        type: choice
+        default: "2026-10"
+        options:
+          - "2026-10"
+          - "2026-07"
+          - "2026-04"
+          - "2026-01"
+          - "lts"
+      ksu_ref:
+        description: "tiann/KernelSU commit/tag (默认 WildKernels 已验证的 3.3.x commit)"
+        type: string
+        default: "aa2bf79f14b2ccb416f6e9cf5cc7ff3d76210e15"
+      susfs_commit:
+        description: "simonpunk/susfs4ksu (gki-android15-6.6) commit"
+        type: string
+        default: "5391c3b97e52e2b3554893cec6ee57f9f921dd61"
+      enable_susfs:
+        description: "启用 SUSFS 隐身补丁"
+        type: boolean
+        default: true
+      enable_docker_lxc:
+        description: "启用原生 Docker/LXC (含 Droidspaces KABI 安全补丁)"
+        type: boolean
+        default: true
+      enable_cgroup_subsys_experimental:
+        description: "实验性: 开启 CGROUP_PIDS / CGROUP_DEVICE (可能破坏 KMI ABI)"
+        type: boolean
+        default: false
+      enable_bbg:
+        description: "启用 Baseband-guard (基带/分区写保护)"
+        type: boolean
+        default: true
+      enable_net_geek:
+        description: "启用网络增强 (默认 BBR + CAKE + IP_SET + IPv6 NAT + MACVLAN/IPVLAN/VXLAN + TTL)"
+        type: boolean
+        default: true
+      enable_bbrv3:
+        description: "应用 BBRv3 补丁 (若子版本不匹配则自动回退内置 BBR)"
+        type: boolean
+        default: true
+      enable_nftables:
+        description: "启用原生 nftables (NF_TABLES + NFT_*)"
+        type: boolean
+        default: true
+      enable_fs_geek:
+        description: "启用文件系统增强 (NTFS3 + BTRFS + SquashFS + CIFS + NFS)"
+        type: boolean
+        default: true
+      enable_virt_usb:
+        description: "启用可选虚拟化 (VHOST_NET + VFIO)"
+        type: boolean
+        default: false
+      lto_mode:
+        description: "LTO 模式 (thin=正式日用推荐; none=调试极速编译)"
+        type: choice
+        default: "thin"
+        options:
+          - "thin"
+          - "none"
+      create_release:
+        description: "构建成功后发布到 GitHub Releases"
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: op13t-geek-kernel-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: "OP13T GKI 6.6 (${{ inputs.os_patch_level }}, LTO=${{ inputs.lto_mode }})"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+
+    steps:
+      - name: Checkout op13t-geek-kernel
+        uses: actions/checkout@v4
+
+      - name: Free disk space on runner
+        uses: endersonmenezes/free-disk-space@v3
+        with:
+          remove_android: true
+          remove_dotnet: true
+          remove_haskell: true
+          remove_tool_cache: false
+          remove_swap: false
+          remove_packages: "azure-cli google-cloud-cli microsoft-edge-stable firefox"
+          testing: false
+
+      - name: Show runner resources
+        run: |
+          nproc
+          free -h
+          df -h
+
+      - name: Install build dependencies & repo tool
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends \
+            bc bison build-essential ccache cpio curl flex g++ gcc git jq \
+            libelf-dev libncurses5-dev libssl-dev lz4 python3 rsync unzip xz-utils zip zstd perl
+          mkdir -p "$HOME/.local/bin"
+          curl -fsSL https://storage.googleapis.com/git-repo-downloads/repo -o "$HOME/.local/bin/repo"
+          chmod a+x "$HOME/.local/bin/repo"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          git config --global user.name "op13t-geek-bot"
+          git config --global user.email "bot@users.noreply.github.com"
+          git config --global color.ui false
+
+      - name: Sync GKI android15-6.6 kernel source
+        shell: bash
+        run: |
+          set -euo pipefail
+          BRANCH="common-android15-6.6-${{ inputs.os_patch_level }}"
+          COMMON_BRANCH="android15-6.6-${{ inputs.os_patch_level }}"
+          mkdir -p "$GITHUB_WORKSPACE/kernel"
+          cd "$GITHUB_WORKSPACE/kernel"
+
+          git config --global http.lowSpeedLimit 1000
+          git config --global http.lowSpeedTime 60
+
+          for attempt in 1 2 3 4 5; do
+            echo "[*] repo init & sync attempt ${attempt}/5 (${BRANCH})"
+            repo init -u https://android.googlesource.com/kernel/manifest -b "${BRANCH}" --depth=1 || {
+              sleep $((attempt * 15)); continue
+            }
+            REMOTE_BRANCH="$(git ls-remote https://android.googlesource.com/kernel/common "${COMMON_BRANCH}" || true)"
+            DEFAULT_MANIFEST=".repo/manifests/default.xml"
+            if echo "$REMOTE_BRANCH" | grep -q deprecated; then
+              sed -i "s|\"${COMMON_BRANCH}\"|\"deprecated/${COMMON_BRANCH}\"|g" "$DEFAULT_MANIFEST"
+              echo "[!] Using deprecated/${COMMON_BRANCH}"
+            elif [ -z "$REMOTE_BRANCH" ]; then
+              LATEST_TAG="$(git ls-remote https://android.googlesource.com/kernel/common "refs/tags/${COMMON_BRANCH}_r*" 2>/dev/null \
+                | awk '{print $2}' | grep -v '\^{}$' | sed 's|refs/tags/||' \
+                | awk -F'_r' '{print $NF+0, $0}' | sort -n | tail -n 1 | cut -d' ' -f2- || true)"
+              if [ -n "$LATEST_TAG" ]; then
+                echo "[!] Branch head absent; pinning tag ${LATEST_TAG}"
+                sed -i "/path=\"common\"/ s|revision=\"${COMMON_BRANCH}\"|revision=\"refs/tags/${LATEST_TAG}\"|" "$DEFAULT_MANIFEST"
+              fi
+            fi
+
+            if repo sync -c -j"$(nproc)" --no-tags --no-clone-bundle --optimized-fetch --prune --force-sync; then
+              break
+            fi
+            [ "$attempt" -eq 5 ] && { echo "ERROR: repo sync failed after 5 attempts" >&2; exit 1; }
+            sleep $((attempt * 20))
+          done
+
+          SUBLEVEL="$(grep -E '^SUBLEVEL =' common/Makefile | awk '{print $3}' | head -n1)"
+          COMMON_SHA="$(git -C common rev-parse --short HEAD)"
+          echo "KERNEL_SUBLEVEL=$SUBLEVEL" >> "$GITHUB_ENV"
+          echo "COMMON_SHA=$COMMON_SHA" >> "$GITHUB_ENV"
+          echo "[+] Synced android15-6.6.${SUBLEVEL} (common@${COMMON_SHA})"
+
+      - name: Apply geek patches & merge Kconfig fragments
+        shell: bash
+        env:
+          KERNEL_DIR: ${{ github.workspace }}/kernel
+          REPO_ROOT: ${{ github.workspace }}
+          WORK_DIR: ${{ github.workspace }}/work
+          KSU_REF: ${{ inputs.ksu_ref }}
+          SUSFS_COMMIT: ${{ inputs.susfs_commit }}
+          ENABLE_SUSFS: ${{ inputs.enable_susfs }}
+          ENABLE_DOCKER_LXC: ${{ inputs.enable_docker_lxc }}
+          ENABLE_CGROUP_EXP: ${{ inputs.enable_cgroup_subsys_experimental }}
+          ENABLE_BBG: ${{ inputs.enable_bbg }}
+          ENABLE_NET_GEEK: ${{ inputs.enable_net_geek }}
+          ENABLE_BBRV3: ${{ inputs.enable_bbrv3 }}
+          ENABLE_NFTABLES: ${{ inputs.enable_nftables }}
+          ENABLE_FS_GEEK: ${{ inputs.enable_fs_geek }}
+          ENABLE_VIRT_USB: ${{ inputs.enable_virt_usb }}
+        run: bash "$GITHUB_WORKSPACE/scripts/apply_patches.sh"
+
+      - name: Build kernel with Kleaf (Bazel)
+        shell: bash
+        working-directory: ${{ github.workspace }}/kernel
+        run: |
+          set -euo pipefail
+          # Preserve reproducible timestamp inside Kleaf sandbox
+          TS="$(git -C common log -1 --format=%ct 2>/dev/null || date +%s)"
+          BUILD_CFG="common/build.config.gki.aarch64"
+          if [ -f "$BUILD_CFG" ]; then
+            printf '\nexport SOURCE_DATE_EPOCH=%q\nexport KBUILD_BUILD_TIMESTAMP=%q\n' \
+              "$TS" "@$TS" >> "$BUILD_CFG"
+          fi
+
+          BAZEL_ARGS=(
+            "--defconfig_fragment=//common:geek_defconfig.fragment"
+          )
+          if [ "${{ inputs.lto_mode }}" = "thin" ]; then
+            BAZEL_ARGS+=("--lto=thin")
+          else
+            BAZEL_ARGS+=("--config=fast")
+          fi
+
+          echo "[*] Running: tools/bazel build ${BAZEL_ARGS[*]} //common:kernel_aarch64"
+          tools/bazel build "${BAZEL_ARGS[@]}" //common:kernel_aarch64
+
+      - name: Verify Kconfig & Image
+        shell: bash
+        env:
+          ENABLE_SUSFS: ${{ inputs.enable_susfs }}
+          ENABLE_DOCKER_LXC: ${{ inputs.enable_docker_lxc }}
+          ENABLE_BBG: ${{ inputs.enable_bbg }}
+          ENABLE_NET_GEEK: ${{ inputs.enable_net_geek }}
+          ENABLE_NFTABLES: ${{ inputs.enable_nftables }}
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/verify_kconfig.sh" \
+            "$GITHUB_WORKSPACE/kernel" \
+            "$GITHUB_WORKSPACE/out" \
+            "$GITHUB_WORKSPACE/configs/baseline-emira-6.6.147.config"
+
+      - name: Package AnyKernel3 zip
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="op13t-6.6.${KERNEL_SUBLEVEL}-android15-${{ inputs.os_patch_level }}-lto_${{ inputs.lto_mode }}-${{ github.run_number }}"
+          echo "RELEASE_TAG=$TAG" >> "$GITHUB_ENV"
+          bash "$GITHUB_WORKSPACE/scripts/pack_anykernel3.sh" \
+            "$GITHUB_WORKSPACE/kernel" \
+            "$GITHUB_WORKSPACE/work" \
+            "$GITHUB_WORKSPACE/out" \
+            "$TAG"
+          # Also copy Module.symvers if produced for ABI auditing
+          SYMVERS="$(find "$GITHUB_WORKSPACE/kernel/bazel-bin/common" -maxdepth 4 -name Module.symvers -type f 2>/dev/null | head -n1 || true)"
+          if [ -n "$SYMVERS" ]; then
+            cp "$SYMVERS" "$GITHUB_WORKSPACE/out/Module.symvers"
+          fi
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: op13t-geek-kernel-${{ env.RELEASE_TAG }}
+          retention-days: 14
+          path: out/*
+
+      - name: Create GitHub Release
+        if: ${{ inputs.create_release }}
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.RELEASE_TAG }}
+          name: "OP13T Geek Kernel ${{ env.RELEASE_TAG }}"
+          body: |
+            OnePlus 13T (`PKX110` / `SM8750` / GKI `android15-6.6.${{ env.KERNEL_SUBLEVEL }}`, common@${{ env.COMMON_SHA }})
+
+            - **KernelSU**: `${{ inputs.ksu_ref }}`
+            - **SUSFS**: `${{ inputs.enable_susfs }}` (`${{ inputs.susfs_commit }}`)
+            - **Docker / LXC (KABI-safe)**: `${{ inputs.enable_docker_lxc }}`
+            - **Experimental cgroup subsys**: `${{ inputs.enable_cgroup_subsys_experimental }}`
+            - **Baseband-guard**: `${{ inputs.enable_bbg }}`
+            - **Net geek (BBR/CAKE/IPSet/IPv6 NAT/macvlan/TTL)**: `${{ inputs.enable_net_geek }}` (BBRv3=`${{ inputs.enable_bbrv3 }}`)
+            - **nftables**: `${{ inputs.enable_nftables }}`
+            - **FS geek (NTFS3/BTRFS/SquashFS/CIFS/NFS)**: `${{ inputs.enable_fs_geek }}`
+            - **Virt extra (vhost_net/VFIO)**: `${{ inputs.enable_virt_usb }}`
+            - **LTO**: `${{ inputs.lto_mode }}`
+
+            刷入前务必确认已备份原机 `boot_a` 与 `init_boot_a`（通过 KernelSU 刷入 AnyKernel3 zip 即可）。
+          files: out/*

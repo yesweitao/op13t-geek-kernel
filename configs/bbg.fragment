@@ -1,0 +1,2 @@
+# Baseband-guard LSM (protects modem/baseband & critical partitions from writes)
+CONFIG_BBG=y

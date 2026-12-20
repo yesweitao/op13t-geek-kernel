@@ -1,0 +1,13 @@
+# Local build & temp files
+/out/
+/work/
+/kernel/
+/tmp/
+*.img
+*.zip
+*.tar.*
+*.rej
+*.orig
+.DS_Store
+__pycache__/
+*.pyc
