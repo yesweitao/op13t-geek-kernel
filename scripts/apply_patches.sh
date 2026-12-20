@@ -148,6 +148,43 @@ if [ "$ENABLE_SUSFS" = "true" ]; then
   )
 fi
 
+# Fix OnePlus 13T (SM8750) screen black/on flicker loop caused by CWB (Virtual-1 + DSI-1, mask 0x5).
+# Stock vendor msm_drm.ko (vermagic 6.6.89) predates upstream drm_atomic_check_valid_clones() and
+# does not populate possible_clones for Concurrent Writeback encoders, causing -EINVAL (-22)
+# -> SDM NullCommit blank frames. Emira/OnePlus 6.6.164 GKI images also omit this check.
+DRM_ATOMIC_HELPER_C="$COMMON_DIR/drivers/gpu/drm/drm_atomic_helper.c"
+if [ -f "$DRM_ATOMIC_HELPER_C" ]; then
+  python3 - "$DRM_ATOMIC_HELPER_C" << 'PY'
+import pathlib, re, sys
+
+p = pathlib.Path(sys.argv[1])
+src = p.read_text()
+pat = re.compile(
+    r"(static int drm_atomic_check_valid_clones\(struct drm_atomic_state \*state,\s*struct drm_crtc \*crtc\)\s*\{)"
+    r".*?"
+    r"(\n\})",
+    re.S,
+)
+m = pat.search(src)
+if not m:
+    print("[*] drm_atomic_check_valid_clones() not present in drm_atomic_helper.c; skipping")
+    raise SystemExit(0)
+replacement = (
+    m.group(1)
+    + "\n\t/* Out-of-tree qcom/oplus msm_drm (6.6.89) CWB omits possible_clones. */\n"
+    + "\treturn 0;"
+    + m.group(2)
+)
+new_src = src[:m.start()] + replacement + src[m.end():]
+assert "failed valid clone check" not in new_src[m.start():m.start() + len(replacement)]
+if new_src != src:
+    p.write_text(new_src)
+    print("[+] Patched drm_atomic_check_valid_clones() -> return 0 (fixes CWB -EINVAL flicker)")
+else:
+    print("[+] drm_atomic_check_valid_clones() already bypassed")
+PY
+fi
+
 # Guard against upstream susfs4ksu 5391c3b9 setting BOTH fake->flags |= PF_EXITING
 # AND fake->sighand = NULL in disable_seccomp() on 6.6. On android15-6.6-2026-10
 # (which backports 5346453405bf), seccomp_filter_release() calls
