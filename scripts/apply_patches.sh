@@ -34,6 +34,7 @@ ENABLE_NET_GEEK="${ENABLE_NET_GEEK:-true}"
 ENABLE_BBRV3="${ENABLE_BBRV3:-true}"
 ENABLE_NFTABLES="${ENABLE_NFTABLES:-true}"
 ENABLE_FS_GEEK="${ENABLE_FS_GEEK:-true}"
+ENABLE_FS_EXP="${ENABLE_FS_EXP:-false}"
 ENABLE_VIRT_USB="${ENABLE_VIRT_USB:-false}"
 
 COMMON_DIR="$KERNEL_DIR/common"
@@ -255,6 +256,7 @@ FRAGS=("$REPO_ROOT/configs/base-susfs-ksu.fragment")
 [ "$ENABLE_NET_GEEK" = "true" ] && FRAGS+=("$REPO_ROOT/configs/net-geek.fragment")
 [ "$ENABLE_NFTABLES" = "true" ] && FRAGS+=("$REPO_ROOT/configs/nftables.fragment")
 [ "$ENABLE_FS_GEEK" = "true" ] && FRAGS+=("$REPO_ROOT/configs/fs-geek.fragment")
+[ "$ENABLE_FS_EXP" = "true" ] && FRAGS+=("$REPO_ROOT/configs/fs-experimental.fragment")
 [ "$ENABLE_BBG" = "true" ] && FRAGS+=("$REPO_ROOT/configs/bbg.fragment")
 [ "$ENABLE_VIRT_USB" = "true" ] && FRAGS+=("$REPO_ROOT/configs/virt-usb-geek.fragment")
 

@@ -40,7 +40,6 @@ must_have=(
   "CONFIG_POSIX_MQUEUE=y"
   "CONFIG_DEVTMPFS=y"
   "CONFIG_OVERLAY_FS=y"
-  "CONFIG_CFS_BANDWIDTH=y"
 )
 [ "${ENABLE_BBG:-true}" = "true" ] && must_have+=("CONFIG_BBG=y")
 [ "${ENABLE_NET_GEEK:-true}" = "true" ] && must_have+=("CONFIG_DEFAULT_BBR=y" "CONFIG_IP_SET=y" "CONFIG_NET_SCH_CAKE=y")

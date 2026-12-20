@@ -19,9 +19,6 @@ CONFIG_IPC_NS=y
 CONFIG_SYSVIPC=y
 CONFIG_POSIX_MQUEUE=y
 
-# Container CPU bandwidth limits (zero ABI drift on android15-6.6)
-CONFIG_CFS_BANDWIDTH=y
-
 # Device nodes, binfmt & layered storage
 CONFIG_DEVTMPFS=y
 CONFIG_BINFMT_MISC=y
@@ -31,7 +28,10 @@ CONFIG_OVERLAY_FS=y
 CONFIG_TMPFS_POSIX_ACL=y
 CONFIG_TMPFS_XATTR=y
 
-# Container networking & firewall primitives
+# Container networking & firewall primitives (zero ABI drift on android15-6.6)
+# NOTE: CONFIG_CFS_BANDWIDTH is intentionally omitted because it alters
+# struct cfs_rq / struct rq in kernel/sched/sched.h and breaks GKI ABI CRCs
+# (activate_task, deactivate_task, cpupri_find_fitness, balance_push_callback).
 CONFIG_BRIDGE=y
 CONFIG_VETH=y
 CONFIG_MACVLAN=y

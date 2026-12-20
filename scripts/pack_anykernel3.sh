@@ -57,6 +57,6 @@ ZIP_PATH="$OUT_DIR/${ZIP_NAME}.zip"
   cd "$AK3_DIR"
   zip -r9 "$ZIP_PATH" . -x '*.DS_Store'
 )
-sha256sum "$ZIP_PATH" > "${ZIP_PATH}.sha256"
+(cd "$OUT_DIR" && sha256sum "${ZIP_NAME}.zip" > "${ZIP_NAME}.zip.sha256")
 echo "[+] Packaged: $ZIP_PATH ($(du -h "$ZIP_PATH" | cut -f1))"
 cat "${ZIP_PATH}.sha256"

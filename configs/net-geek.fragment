@@ -45,7 +45,9 @@ CONFIG_IP_NF_TARGET_TTL=y
 CONFIG_IP6_NF_TARGET_HL=y
 CONFIG_IP6_NF_MATCH_HL=y
 
+# NOTE: CONFIG_IPVLAN is intentionally omitted because IPVLAN_L3S selects
+# CONFIG_NET_L3_MASTER_DEV, which adds l3mdev_ops to struct net_device and
+# breaks GKI android15-6.6 network module CRCs.
 CONFIG_MACVLAN=y
-CONFIG_IPVLAN=y
 CONFIG_VXLAN=y
 CONFIG_WIREGUARD=y

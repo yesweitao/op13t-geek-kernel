@@ -1,13 +1,12 @@
-# Extra filesystems: NTFS3, BTRFS, SquashFS, CIFS (SMB), NFS
+# Extra filesystems (KMI-safe subset for android15-6.6)
+# NOTE: BTRFS_FS selects BLK_CGROUP_PUNT_BIO and NFS pulls SUNRPC/LOCKD;
+# keep them in fs-experimental.fragment (default off) so ABI gate stays at 0 drift.
 CONFIG_KEYS=y
 CONFIG_NETWORK_FILESYSTEMS=y
 CONFIG_NETFS_SUPPORT=y
 
 CONFIG_NTFS3_FS=y
 CONFIG_NTFS3_FS_POSIX_ACL=y
-
-CONFIG_BTRFS_FS=y
-CONFIG_BTRFS_FS_POSIX_ACL=y
 
 CONFIG_SQUASHFS=y
 CONFIG_SQUASHFS_XATTR=y
@@ -17,6 +16,3 @@ CONFIG_SQUASHFS_ZSTD=y
 CONFIG_CIFS=y
 CONFIG_CIFS_XATTR=y
 CONFIG_CIFS_POSIX=y
-
-CONFIG_NFS_FS=y
-CONFIG_NFS_V4=y

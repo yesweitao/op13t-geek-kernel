@@ -38,21 +38,25 @@ on:
         type: boolean
         default: true
       enable_net_geek:
-        description: "启用网络增强 (默认 BBR + CAKE + IP_SET + IPv6 NAT + MACVLAN/IPVLAN/VXLAN + TTL)"
+        description: "启用网络增强 (默认 BBR + CAKE + IP_SET + IPv6 NAT + MACVLAN + VXLAN + TTL)"
         type: boolean
         default: true
       enable_bbrv3:
-        description: "应用 BBRv3 补丁 (若子版本不匹配则自动回退内置 BBR)"
+        description: "实验性: 应用 BBRv3 补丁 (修改 tcp.h，可能破坏 GKI ABI)"
         type: boolean
-        default: true
+        default: false
       enable_nftables:
-        description: "启用原生 nftables (NF_TABLES + NFT_*)"
+        description: "实验性: 启用 nftables (会改动 struct sk_buff/net 并破坏 GKI ABI!)"
         type: boolean
-        default: true
+        default: false
       enable_fs_geek:
-        description: "启用文件系统增强 (NTFS3 + BTRFS + SquashFS + CIFS + NFS)"
+        description: "启用 KMI 安全文件系统增强 (NTFS3 + SquashFS + CIFS)"
         type: boolean
         default: true
+      enable_fs_experimental:
+        description: "实验性: 启用 BTRFS + NFS (可能破坏 GKI ABI)"
+        type: boolean
+        default: false
       enable_virt_usb:
         description: "启用可选虚拟化 (VHOST_NET + VFIO)"
         type: boolean
@@ -179,6 +183,7 @@ jobs:
           ENABLE_BBRV3: ${{ inputs.enable_bbrv3 }}
           ENABLE_NFTABLES: ${{ inputs.enable_nftables }}
           ENABLE_FS_GEEK: ${{ inputs.enable_fs_geek }}
+          ENABLE_FS_EXP: ${{ inputs.enable_fs_experimental }}
           ENABLE_VIRT_USB: ${{ inputs.enable_virt_usb }}
         run: bash "$GITHUB_WORKSPACE/scripts/apply_patches.sh"
 
@@ -220,6 +225,13 @@ jobs:
             "$GITHUB_WORKSPACE/kernel" \
             "$GITHUB_WORKSPACE/out" \
             "$GITHUB_WORKSPACE/configs/baseline-emira-6.6.147.config"
+
+      - name: Hard GKI ABI gate (compare Module.symvers vs stock abi_gki_aarch64.stg)
+        shell: bash
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/check_abi_gate.sh" \
+            "$GITHUB_WORKSPACE/kernel" \
+            "$GITHUB_WORKSPACE/out"
 
       - name: Package AnyKernel3 zip
         shell: bash

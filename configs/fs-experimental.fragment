@@ -1,0 +1,5 @@
+# EXPERIMENTAL extra filesystems (default off; verify ABI gate before flashing)
+CONFIG_BTRFS_FS=y
+CONFIG_BTRFS_FS_POSIX_ACL=y
+CONFIG_NFS_FS=y
+CONFIG_NFS_V4=y
