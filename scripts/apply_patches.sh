@@ -148,6 +148,76 @@ if [ "$ENABLE_SUSFS" = "true" ]; then
   )
 fi
 
+# Guard against upstream susfs4ksu 5391c3b9 setting BOTH fake->flags |= PF_EXITING
+# AND fake->sighand = NULL in disable_seccomp() on 6.6. On android15-6.6-2026-10
+# (which backports 5346453405bf), seccomp_filter_release() calls
+# spin_lock_irq(&tsk->sighand->siglock), so fake->sighand = NULL panics on every
+# setresuid() for root-allowed apps / manager.
+APP_PROFILE_C="$KSU_DIR/kernel/policy/app_profile.c"
+SECCOMP_C="$COMMON_DIR/kernel/seccomp.c"
+if [ -f "$APP_PROFILE_C" ] && [ -f "$SECCOMP_C" ]; then
+  python3 - "$SECCOMP_C" "$APP_PROFILE_C" << 'PY'
+import pathlib, re, sys
+
+seccomp_path = pathlib.Path(sys.argv[1])
+app_profile_path = pathlib.Path(sys.argv[2])
+
+seccomp_src = seccomp_path.read_text()
+m_rel = re.search(r"void\s+seccomp_filter_release\s*\([^)]*\)\s*\{.*?\n\}", seccomp_src, re.S)
+if not m_rel:
+    raise SystemExit("ERROR: seccomp_filter_release() not found in kernel/seccomp.c")
+rel_body = m_rel.group(0)
+uses_sighand_lock = "sighand->siglock" in rel_body
+checks_pf_exiting = "PF_EXITING" in rel_body
+print(f"[*] seccomp_filter_release(): checks_pf_exiting={checks_pf_exiting}, uses_sighand_lock={uses_sighand_lock}")
+
+txt = app_profile_path.read_text()
+# Only adjust the hardcoded >= KERNEL_VERSION(6, 6, 0) branch produced by susfs4ksu;
+# upstream tiann/KernelSU uses NEED_BACKPORT_COMPAT runtime detection and is left untouched.
+pat = re.compile(
+    r"(#(?:if|elif)\s+LINUX_VERSION_CODE\s*>=\s*KERNEL_VERSION\(\s*6\s*,\s*6\s*,\s*0\s*\)\s*\n)"
+    r"(.*?)"
+    r"(?=\n#(?:elif|else|endif)\b)",
+    re.S,
+)
+m = pat.search(txt)
+if m:
+    hdr, body = m.group(1), m.group(2)
+    if uses_sighand_lock:
+        new_body = re.sub(r"^[ \t]*fake->sighand\s*=\s*NULL;[ \t]*\n?", "", body, flags=re.M)
+        if "fake->flags |= PF_EXITING;" not in new_body:
+            new_body = new_body.rstrip() + "\n    fake->flags |= PF_EXITING;"
+        if re.search(r"fake->sighand\s*=\s*NULL", new_body):
+            raise SystemExit("ERROR: fake->sighand = NULL still present in 6.6 branch!")
+        if new_body != body:
+            txt = txt[:m.start(2)] + new_body + txt[m.end(2):]
+            app_profile_path.write_text(txt)
+            print("[+] Fixed disable_seccomp() 6.6 branch: removed fatal fake->sighand = NULL (kept PF_EXITING)")
+        else:
+            print("[+] disable_seccomp() 6.6 branch already safe (PF_EXITING only)")
+    else:
+        new_body = re.sub(r"^[ \t]*fake->flags\s*\|=\s*PF_EXITING;[ \t]*\n?", "", body, flags=re.M)
+        if "fake->sighand = NULL;" not in new_body:
+            new_body = new_body.rstrip() + "\n    fake->sighand = NULL;"
+        if new_body != body:
+            txt = txt[:m.start(2)] + new_body + txt[m.end(2):]
+            app_profile_path.write_text(txt)
+            print("[+] Adjusted disable_seccomp() 6.6 branch: fake->sighand = NULL (kernel lacks PF_EXITING/siglock backport)")
+        else:
+            print("[+] disable_seccomp() 6.6 branch already matches legacy kernel contract")
+    # Print final block for build log audit
+    m2 = pat.search(app_profile_path.read_text())
+    print("--- final disable_seccomp() 6.6 branch ---")
+    print(m2.group(1) + m2.group(2))
+    print("------------------------------------------")
+else:
+    if "NEED_BACKPORT_COMPAT" in txt:
+        print("[*] disable_seccomp() uses upstream NEED_BACKPORT_COMPAT runtime check")
+    else:
+        raise SystemExit("ERROR: could not find 6.6 branch or NEED_BACKPORT_COMPAT in app_profile.c")
+PY
+fi
+
 # Fix selinux_hide.c clang -Werror (-Wpointer-bool-conversion) on 6.6+
 while IFS= read -r -d '' f; do
   if grep -q "extern void security_dump_masked_av_fn" "$f"; then
